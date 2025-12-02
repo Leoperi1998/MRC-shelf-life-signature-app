@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<!-- The 'dark' class will be added here by JS if needed -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MRC Shelf Life Calculator & Report Generator (QMS)</title>
+    
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- CONFIGURES: Tailwind to use 'class' strategy. MUST come AFTER the script. -->
+    <script>
+        tailwind = {
+            config: {
+                darkMode: 'class',
+            }
+        }
+    </script>
+    
+    <!-- Load jsPDF and jsPDF-AutoTable for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.js"></script>
+    <!-- Load Signature Pad for e-signature capture -->
+    <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+
+    <!-- Dark mode theme persistence to prevent FOUC -->
+    <script>
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+        } else {
+            document.documentElement.classList.remove('dark');
+        }
+    </script>
+
+    <style>
+        :root {
+            --primary-color: #059669; /* Emerald 600 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #signature-canvas {
+            border: 1px dashed #ccc;
+            border-radius: 0.5rem;
+            touch-action: none;
+        }
+        /* Ensure preview always has white bg to see black ink */
+        #signature-preview {
+            background-color: white !important;
+        }
+        .checklist-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+        }
+        input:focus, select:focus, textarea:focus {
+            --tw-ring-color: var(--primary-color);
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 2px var(--tw-ring-color);
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+            opacity: 0; 
+        }
+        .card:nth-of-type(1) { animation-delay: 0.1s; }
+        .card:nth-of-type(2) { animation-delay: 0.2s; }
+        .card:nth-of-type(3) { animation-delay: 0.3s; }
+        #results-section.card { animation-delay: 0.4s; }
+        .card:nth-of-type(5) { animation-delay: 0.5s; }
+        .card:nth-of-type(6) { animation-delay: 0.6s; }
+        .card:nth-of-type(7) { animation-delay: 0.7s; }
+    </style>
+</head>
+<body class="p-4 sm:p-8 bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-200 transition-colors duration-300">
+
+    <div class="max-w-4xl mx-auto space-y-8">
+
+        <!-- Card 1: Header -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300">
+            <div class="flex justify-between items-center mb-2">
+                <h1 class="text-3xl font-extrabold text-gray-800 dark:text-white">MRC Shelf Life & QMS Report Generator</h1>
+                <button id="theme-toggle" class="p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-300" aria-label="Toggle dark mode">
+                    <svg id="theme-toggle-light-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                    <svg id="theme-toggle-dark-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                </button>
+            </div>
+            <p class="text-gray-500 dark:text-gray-400">A tool for calculating shelf life and generating QMS-compliant reports.</p>
+            <div id="message-box" class="hidden p-3 mt-6 rounded-lg font-medium transition-all duration-300"></div>
+        </div>
+
+        <!-- Card 2: Section 1 -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300">
+            <h2 class="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-6 pb-2 border-b border-gray-200 dark:border-gray-700">1. Product & Personnel Information</h2>
+            <div class="space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="poNumber" class="block text-sm font-medium text-gray-700 dark:text-gray-300">PO Number</label>
+                        <input type="text" id="poNumber" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter PO Number">
+                    </div>
+                    <div id="lot-number-wrapper" class="hidden">
+                        <label for="lotNumber" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Lot Number</label>
+                        <input type="text" id="lotNumber" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter Lot Number">
+                    </div>
+                </div>
+                <div>
+                    <label for="materialName" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Material Name / Description</label>
+                    <input type="text" id="materialName" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="e.g., Standard Buffer Solution">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="supplierID" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Supplier ID</label>
+                        <input type="text" id="supplierID" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter Supplier ID">
+                    </div>
+                    <div>
+                        <label for="invoiceNumber" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Invoice Number</label>
+                        <input type="text" id="invoiceNumber" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter Invoice Number">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                     <div>
+                        <label for="checkerName" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Checked By (Name)</label>
+                        <input type="text" id="checkerName" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter Checker Name (e.g., LEO)">
+                    </div>
+                    <div>
+                        <label for="receivingDate" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Receiving Date (REC)</label>
+                        <input type="date" id="receivingDate" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300 dark:[color-scheme:dark]">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 3: Section 2 -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300">
+            <h2 class="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-6 pb-2 border-b border-gray-200 dark:border-gray-700">2. Shelf Life Dates</h2>
+            <div class="space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="manufacturingDate" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Manufacturing Date (MFG)</label>
+                        <input type="date" id="manufacturingDate" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300 dark:[color-scheme:dark]">
+                    </div>
+                    <div>
+                        <label for="expiryDate" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Expiry Date (EXP)</label>
+                        <input type="date" id="expiryDate" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300 dark:[color-scheme:dark]">
+                    </div>
+                </div>
+                <div class="text-center pt-4">
+                    <button onclick="validateAndCalculate()" class="px-8 py-3 bg-emerald-600 text-white font-bold rounded-xl shadow-lg hover:bg-emerald-700 transition duration-150 transform hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-opacity-50">
+                        Calculate Shelf Life
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Card 4: Section 3 -->
+        <div id="results-section" class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300 hidden">
+            <h2 class="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-6 pb-2 border-b border-gray-200 dark:border-gray-700">3. Shelf Life Summary</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <div class="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg shadow-sm border border-gray-200 dark:border-gray-600 transition-colors duration-300">
+                    <p class="text-sm font-medium text-gray-500 dark:text-gray-400">Total Shelf Life (Days)</p>
+                    <p id="totalDays" class="text-2xl font-bold text-gray-800 dark:text-white">0</p>
+                </div>
+                <div class="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg shadow-sm border border-gray-200 dark:border-gray-600 transition-colors duration-300">
+                    <p class="text-sm font-medium text-gray-500 dark:text-gray-400">Consumed Days</p>
+                    <p id="consumedDays" class="text-2xl font-bold text-gray-800 dark:text-white">0</p>
+                </div>
+                <div class="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg shadow-sm border border-gray-200 dark:border-gray-600 transition-colors duration-300">
+                    <p class="text-sm font-medium text-gray-500 dark:text-gray-400">Remaining Days</p>
+                    <p id="remainingDays" class="text-2xl font-bold text-gray-800 dark:text-white">0</p>
+                </div>
+            </div>
+
+            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="w-full md:w-3/4">
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Remaining Shelf Life Percentage</label>
+                    <div id="progress-bar-container" class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-7 relative overflow-hidden transition-colors duration-300">
+                        <div id="progress-bar" style="width: 0%;" class="h-7 rounded-full transition-all duration-500 flex items-center"></div>
+                        <span id="progress-text" class="absolute top-1/2 transform -translate-y-1/2 font-bold text-sm transition-all duration-300">0%</span>
+                    </div>
+                </div>
+                <div class="w-full md:w-1/4 flex justify-end">
+                    <span id="status-badge" class="px-4 py-1 text-sm font-semibold rounded-full shadow-md transition-colors duration-300">Status</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 5: Section 4 -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300">
+            <h2 class="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-6 pb-2 border-b border-gray-200 dark:border-gray-700">4. Checklist & Documentation</h2>
+            <div class="space-y-8">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="checklistType" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Select Checklist Type</label>
+                        <select id="checklistType" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" onchange="handleChecklistChange()">
+                            <option value="">-- Select Type --</option>
+                            <option value="Industrial">Industrial Raw Materials</option>
+                            <option value="LabMaterials">Lab Materials (Chemicals / Cultures)</option>
+                            <option value="LabConsumables">Lab Consumables / Glassware</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="physicalConditions" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Physical Conditions</label>
+                        <select id="physicalConditions" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                            <option value="Acceptable">Acceptable</option>
+                            <option value="Damaged">Damaged</option>
+                            <option value="Leaking">Leaking</option>
+                            <option value="Incorrect Packaging">Incorrect Packaging</option>
+                            <option value="Other (See Remarks)">Other (See Remarks)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="mt-4">
+                    <label for="remarks" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Remarks (for "Other" conditions or extra details)</label>
+                    <textarea id="remarks" rows="3" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300" placeholder="Enter any extra details, especially if 'Other' is selected."></textarea>
+                </div>
+
+                <div id="certificate-checkboxes" class="pt-6">
+                    <h3 class="text-lg font-bold text-gray-600 dark:text-gray-400 mb-3">Required Certificates / Documentation</h3>
+                    <div class="checklist-group">
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_coa" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_coa" class="text-sm font-medium text-gray-700 dark:text-gray-300">COA</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_msds" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_msds" class="text-sm font-medium text-gray-700 dark:text-gray-300">MSDS</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_halal" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_halal" class="text-sm font-medium text-gray-700 dark:text-gray-300">HALAL</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_other" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_other" class="text-sm font-medium text-gray-700 dark:text-gray-300">Other Certificates</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_organic_tc" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_organic_tc" class="text-sm font-medium text-gray-700 dark:text-gray-300">If Organic – TC</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_packing_list" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_packing_list" class="text-sm font-medium text-gray-700 dark:text-gray-300">Packing List</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input type="checkbox" id="cert_calibration" class="h-5 w-5 rounded mr-2 accent-emerald-600">
+                            <label for="cert_calibration" class="text-sm font-medium text-gray-700 dark:text-gray-300">Calibration Reports (if necessary)</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 6: Section 5 - E-Signature -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300">
+            <h2 class="text-2xl font-semibold text-gray-700 dark:text-gray-300 mb-6 pb-2 border-b border-gray-200 dark:border-gray-700">5. E-Signature (Verified By)</h2>
+            
+            <div id="signature-wrapper" class="relative">
+                <div id="signature-canvas-wrapper">
+                    <!-- Canvas background is now set by JS on theme change -->
+                    <canvas id="signature-canvas" width="400" height="150" class="w-full bg-white dark:bg-gray-700 transition-colors duration-300"></canvas>
+                    <p class="absolute bottom-2 left-3 text-xs text-gray-400 dark:text-gray-500">Sign here</p>
+                </div>
+                <div id="signature-preview-wrapper" class="hidden relative">
+                    <!-- FIXED: Added bg-white to preview to ensure black ink is visible -->
+                    <img id="signature-preview" alt="Signature Preview" class="border border-gray-300 dark:border-gray-600 rounded-lg bg-white" style="max-height: 150px;">
+                    <p class="absolute bottom-2 left-3 text-xs text-gray-400 dark:text-gray-500 mix-blend-difference">Uploaded Signature</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-start gap-4 mt-2">
+                <button id="clear-signature" class="px-3 py-1 text-sm text-red-600 border border-red-200 dark:border-red-800 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition duration-150">
+                    Clear Signature Pad
+                </button>
+                
+                <input type="file" id="signature-upload" class="hidden" accept="image/png, image/jpeg">
+                <label for="signature-upload" class="px-3 py-1 text-sm text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition duration-150 cursor-pointer">
+                    Upload Signature Image
+                </label>
+
+                <button id="remove-signature-image" class="hidden px-3 py-1 text-sm text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition duration-150">
+                    Remove Image
+                </button>
+            </div>
+
+            <div id="signature-position-controls" class="hidden mt-4 grid grid-cols-2 gap-4 max-w-sm">
+                <div>
+                    <label for="sig-pos-x" class="block text-sm font-medium text-gray-700 dark:text-gray-300">X Offset</label>
+                    <input type="number" id="sig-pos-x" value="0" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                </div>
+                <div>
+                    <label for="sig-pos-y" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Y Offset</label>
+                    <input type="number" id="sig-pos-y" value="0" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                </div>
+                <div>
+                    <label for="sig-width" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Width (mm)</label>
+                    <input type="number" id="sig-width" value="60" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                </div>
+                <div>
+                    <label for="sig-height" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Height (mm)</label>
+                    <input type="number" id="sig-height" value="22.5" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                </div>
+            </div>
+
+            <div id="signature-preset-controls" class="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <h3 class="text-lg font-semibold text-gray-600 dark:text-gray-400 mb-3">Signature Presets</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="preset-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Save Current as Preset</label>
+                        <input type="text" id="preset-name" placeholder="Enter preset name" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                    </div>
+                    <div>
+                        <label for="preset-select" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Load Existing Preset</label>
+                        <select id="preset-select" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                            <option value="">-- Select a preset --</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-start gap-4 mt-3">
+                    <button id="save-preset" class="px-3 py-1 text-sm text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition duration-150">Save Preset</button>
+                    <button id="load-preset" class="px-3 py-1 text-sm text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 transition duration-150">Load Preset</button>
+                    <button id="delete-preset" class="px-3 py-1 text-sm text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition duration-150">Delete Preset</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 7: Export Button -->
+        <div class="card animate-fade-in bg-white dark:bg-gray-800 shadow-xl rounded-2xl p-6 md:p-10 transition-all duration-300 text-center">
+            <div class="max-w-xs mx-auto mb-4">
+                <label for="save-location" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Save Destination</label>
+                <select id="save-location" class="form-input mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 shadow-sm p-2 border transition-colors duration-300">
+                    <option value="device" selected>Save to Device (Downloads)</option>
+                    <option value="drive">Save to Google Drive</option>
+                </select>
+            </div>
+            <button id="export-button" onclick="exportPDF()" disabled class="w-full max-w-xs mx-auto px-8 py-3 bg-gray-400 text-white font-bold rounded-xl shadow-lg transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:enabled:bg-emerald-700 hover:enabled:shadow-xl dark:hover:enabled:bg-emerald-500">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 inline-block mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l3-3m-3 3l-3-3m-3 8h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+                Generate & Export PDF Report
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        const doc = window.jspdf.jsPDF;
+        const msgBox = document.getElementById('message-box');
+        let calculationData = {}; 
+        let uploadedSignatureData = null; 
+        let signaturePresets = {}; 
+
+        const canvas = document.getElementById('signature-canvas');
+        let signaturePad; 
+        const darkPadColor = 'rgb(55, 65, 81)'; 
+        const lightPadColor = 'rgb(255, 255, 255)';
+
+        const poNumberInput = document.getElementById('poNumber');
+        const lotNumberInput = document.getElementById('lotNumber'); 
+        const lotNumberWrapper = document.getElementById('lot-number-wrapper');
+        const materialNameInput = document.getElementById('materialName');
+        const mfgDateInput = document.getElementById('manufacturingDate');
+        const expDateInput = document.getElementById('expiryDate');
+        const recDateInput = document.getElementById('receivingDate');
+        const supplierIDInput = document.getElementById('supplierID');
+        const invoiceInput = document.getElementById('invoiceNumber'); 
+        const checkerNameInput = document.getElementById('checkerName'); 
+        const physicalConditionsInput = document.getElementById('physicalConditions');
+        const remarksInput = document.getElementById('remarks'); 
+        const checklistType = document.getElementById('checklistType');
+        const exportButton = document.getElementById('export-button');
+        const resultsSection = document.getElementById('results-section');
+        const progressTextSpan = document.getElementById('progress-text'); 
+        
+        const signatureUploadInput = document.getElementById('signature-upload');
+        const signatureCanvasWrapper = document.getElementById('signature-canvas-wrapper');
+        const signaturePreviewWrapper = document.getElementById('signature-preview-wrapper');
+        const signaturePreview = document.getElementById('signature-preview');
+        const removeSignatureImageButton = document.getElementById('remove-signature-image');
+        const signaturePositionControls = document.getElementById('signature-position-controls');
+        const sigPosXInput = document.getElementById('sig-pos-x');
+        const sigPosYInput = document.getElementById('sig-pos-y');
+        const sigWidthInput = document.getElementById('sig-width');
+        const sigHeightInput = document.getElementById('sig-height');
+        
+        const presetNameInput = document.getElementById('preset-name');
+        const presetSelect = document.getElementById('preset-select');
+        const savePresetButton = document.getElementById('save-preset');
+        const loadPresetButton = document.getElementById('load-preset');
+        const deletePresetButton = document.getElementById('delete-preset');
+
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        const lightIcon = document.getElementById('theme-toggle-light-icon');
+        const darkIcon = document.getElementById('theme-toggle-dark-icon');
+
+        const certs = {
+            coa: document.getElementById('cert_coa'),
+            msds: document.getElementById('cert_msds'),
+            halal: document.getElementById('cert_halal'),
+            other: document.getElementById('cert_other'),
+            organicTc: document.getElementById('cert_organic_tc'),
+            packingList: document.getElementById('cert_packing_list'),
+            calibration: document.getElementById('cert_calibration')
+        };
+
+        const MARGIN_LEFT = 15;
+        const MARGIN_RIGHT = 15;
+        const PAGE_WIDTH = 210;
+        const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
+
+        const QMS_DATA = {
+            title: "MATERIAL RECEIVING CHECKLIST",
+            issuedDate: "30.09.2023",
+            revisionNo: "00",
+            revisionDate: "00.00.0000",
+            docNo: "LL/CHL/QMS/05",
+            approvedBy: "Managing Director",
+            preparedBy: "MR" 
+        };
+
+        window.onload = () => {
+            signaturePad = new SignaturePad(canvas, {
+                backgroundColor: document.documentElement.classList.contains('dark') ? darkPadColor : lightPadColor,
+                penColor: document.documentElement.classList.contains('dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'
+            });
+
+            if (!recDateInput.value) {
+                recDateInput.value = new Date().toISOString().slice(0, 10);
+            }
+            loadInputsFromStorage();
+            loadPresetsFromStorage(); 
+            handleChecklistChange(); 
+            validateAndCalculate();
+            
+            if (document.documentElement.classList.contains('dark')) {
+                lightIcon.classList.add('hidden');
+                darkIcon.classList.remove('hidden');
+            } else {
+                lightIcon.classList.remove('hidden');
+                darkIcon.classList.add('hidden');
+            }
+        };
+
+        [mfgDateInput, expDateInput, recDateInput, poNumberInput, lotNumberInput, materialNameInput, supplierIDInput, invoiceInput, checkerNameInput, physicalConditionsInput, remarksInput, checklistType].forEach(el => { 
+            el.addEventListener('change', () => {
+                saveInputsToStorage();
+                validateAndCalculate();
+            });
+            el.addEventListener('input', saveInputsToStorage);
+        });
+        Object.values(certs).forEach(cert => {
+            cert.addEventListener('change', saveInputsToStorage);
+        });
+
+        document.getElementById('clear-signature').addEventListener('click', () => {
+            signaturePad.clear();
+            removeUploadedSignature(); 
+        });
+
+        signatureUploadInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file && file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    uploadedSignatureData = e.target.result;
+                    signaturePreview.src = uploadedSignatureData;
+                    
+                    signatureCanvasWrapper.classList.add('hidden');
+                    signaturePreviewWrapper.classList.remove('hidden');
+                    removeSignatureImageButton.classList.remove('hidden');
+                    signaturePositionControls.classList.remove('hidden');
+                    signaturePad.clear(); 
+                };
+                reader.readAsDataURL(file);
+            } else {
+                showMessage('Please select a valid image file (PNG or JPG).', 'warning');
+            }
+        });
+
+        removeSignatureImageButton.addEventListener('click', removeUploadedSignature);
+
+        savePresetButton.addEventListener('click', handleSavePreset);
+        loadPresetButton.addEventListener('click', handleLoadPreset);
+        deletePresetButton.addEventListener('click', handleDeletePreset);
+
+        themeToggleBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.toggle('dark');
+            
+            if (isDark) {
+                localStorage.theme = 'dark';
+                lightIcon.classList.add('hidden');
+                darkIcon.classList.remove('hidden');
+                signaturePad.backgroundColor = darkPadColor;
+                signaturePad.penColor = 'rgb(255, 255, 255)';
+            } else {
+                localStorage.theme = 'light';
+                lightIcon.classList.remove('hidden');
+                darkIcon.classList.add('hidden');
+                signaturePad.backgroundColor = lightPadColor;
+                signaturePad.penColor = 'rgb(0, 0, 0)';
+            }
+            signaturePad.clear();
+        });
+
+        function removeUploadedSignature() {
+            uploadedSignatureData = null;
+            signatureUploadInput.value = null; 
+            presetSelect.value = ""; 
+            
+            signatureCanvasWrapper.classList.remove('hidden');
+            signaturePreviewWrapper.classList.add('hidden');
+            removeSignatureImageButton.classList.add('hidden');
+            signaturePositionControls.classList.add('hidden');
+            
+            sigPosXInput.value = 0;
+            sigPosYInput.value = 0;
+            sigWidthInput.value = 60;
+            sigHeightInput.value = 22.5;
+        }
+
+        // --- FIXED: Normalize Signature Data for Saving/Export ---
+        // Always returns black ink on transparent background PNG
+        function getStandardizedSignatureData() {
+            if (uploadedSignatureData) return uploadedSignatureData;
+            if (signaturePad.isEmpty()) return null;
+            
+            const data = signaturePad.toData();
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            
+            const tempPad = new SignaturePad(tempCanvas, {
+                backgroundColor: 'rgba(255, 255, 255, 0)', 
+                penColor: 'rgb(0, 0, 0)' // Force black ink
+            });
+            
+            tempPad.fromData(data);
+            return tempPad.toDataURL('image/png');
+        }
+
+        const toDate = (dateString) => new Date(dateString + 'T00:00:00');
+
+        function showMessage(message, type) {
+            msgBox.textContent = message;
+            msgBox.className = 'p-3 mt-6 rounded-lg font-medium transition-all duration-300';
+            msgBox.classList.remove('hidden');
+
+            switch (type) {
+                case 'success':
+                    msgBox.classList.add('bg-green-100', 'text-green-800', 'dark:bg-green-900', 'dark:text-green-200');
+                    break;
+                case 'error':
+                    msgBox.classList.add('bg-red-100', 'text-red-800', 'dark:bg-red-900', 'dark:text-red-200');
+                    break;
+                case 'warning':
+                    msgBox.classList.add('bg-yellow-100', 'text-yellow-800', 'dark:bg-yellow-900', 'dark:text-yellow-200');
+                    break;
+                default:
+                    msgBox.classList.add('bg-gray-100', 'text-gray-800', 'dark:bg-gray-700', 'dark:text-gray-200');
+            }
+
+            setTimeout(() => {
+                msgBox.classList.add('hidden');
+            }, 5000);
+        }
+
+        function saveInputsToStorage() {
+            const certStatuses = {};
+            Object.keys(certs).forEach(key => {
+                certStatuses[key] = certs[key].checked;
+            });
+
+            localStorage.setItem('mrcData', JSON.stringify({
+                poNumber: poNumberInput.value,
+                lotNumber: lotNumberInput.value, 
+                materialName: materialNameInput.value,
+                manufacturingDate: mfgDateInput.value,
+                expiryDate: expDateInput.value,
+                receivingDate: recDateInput.value,
+                supplierID: supplierIDInput.value,
+                invoiceNumber: invoiceInput.value, 
+                checkerName: checkerNameInput.value, 
+                physicalConditions: physicalConditionsInput.value,
+                remarks: remarksInput.value,
+                checklistType: checklistType.value,
+                certStatuses: certStatuses
+            }));
+        }
+
+        function loadInputsFromStorage() {
+            const storedData = localStorage.getItem('mrcData');
+            if (storedData) {
+                const data = JSON.parse(storedData);
+                poNumberInput.value = data.poNumber || '';
+                lotNumberInput.value = data.lotNumber || ''; 
+                materialNameInput.value = data.materialName || '';
+                mfgDateInput.value = data.manufacturingDate || '';
+                expDateInput.value = data.expiryDate || '';
+                if(data.receivingDate) recDateInput.value = data.receivingDate; 
+                supplierID: supplierIDInput.value = data.supplierID || '';
+                invoiceInput.value = data.invoiceNumber || ''; 
+                checkerNameInput.value = data.checkerName || ''; 
+                physicalConditionsInput.value = data.physicalConditions || 'Acceptable'; 
+                remarksInput.value = data.remarks || '';
+                checklistType.value = data.checklistType || '';
+
+                if (data.certStatuses) {
+                    Object.keys(certs).forEach(key => {
+                        certs[key].checked = data.certStatuses[key] || false;
+                    });
+                }
+            }
+        }
+
+        function loadPresetsFromStorage() {
+            const storedPresets = localStorage.getItem('mrcSignaturePresets');
+            if (storedPresets) {
+                signaturePresets = JSON.parse(storedPresets);
+            } else {
+                signaturePresets = {};
+            }
+            updatePresetDropdown();
+        }
+
+        function savePresetsToStorage() {
+            try {
+                localStorage.setItem('mrcSignaturePresets', JSON.stringify(signaturePresets));
+            } catch (e) {
+                showMessage("Storage full! Cannot save preset. Try removing old presets or using a smaller image.", "error");
+                console.error("LocalStorage Error:", e);
+            }
+        }
+
+        function updatePresetDropdown() {
+            presetSelect.innerHTML = '<option value="">-- Select a preset --</option>'; 
+            Object.keys(signaturePresets).forEach(name => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                presetSelect.appendChild(option);
+            });
+        }
+
+        function handleSavePreset() {
+            const name = presetNameInput.value.trim();
+            if (!name) {
+                showMessage('Please enter a name for your preset.', 'warning');
+                return;
+            }
+
+            // Always save standardized data (black ink)
+            let sigData = getStandardizedSignatureData();
+
+            if (!sigData) {
+                showMessage('No signature found to save. Please draw or upload a signature first.', 'warning');
+                return;
+            }
+            
+            if (sigData.length > 3000000) { 
+                showMessage('Image is too large to save as a preset. Please use a smaller file.', 'error');
+                return;
+            }
+
+            const preset = {
+                name: name,
+                signatureData: sigData,
+                x: sigPosXInput.value,
+                y: sigPosYInput.value,
+                width: sigWidthInput.value,
+                height: sigHeightInput.value
+            };
+
+            signaturePresets[name] = preset;
+            savePresetsToStorage();
+            updatePresetDropdown(); 
+            
+            presetSelect.value = name; 
+            presetNameInput.value = ""; 
+            showMessage(`Signature preset '${name}' saved successfully!`, 'success');
+        }
+
+        function handleLoadPreset() {
+            const name = presetSelect.value;
+            if (!name) {
+                showMessage('Please select a preset to load.', 'warning');
+                return;
+            }
+
+            const preset = signaturePresets[name];
+            if (!preset) {
+                showMessage('Error: Could not find that preset.', 'error');
+                return;
+            }
+
+            sigPosXInput.value = preset.x;
+            sigPosYInput.value = preset.y;
+            sigWidthInput.value = preset.width;
+            sigHeightInput.value = preset.height;
+            uploadedSignatureData = preset.signatureData; 
+
+            signaturePreview.src = preset.signatureData;
+            signatureCanvasWrapper.classList.add('hidden');
+            signaturePreviewWrapper.classList.remove('hidden');
+            removeSignatureImageButton.classList.remove('hidden');
+            signaturePositionControls.classList.remove('hidden');
+            signaturePad.clear(); 
+
+            showMessage(`Preset '${name}' loaded.`, 'info');
+        }
+
+        function handleDeletePreset() {
+            const name = presetSelect.value;
+            if (!name) {
+                showMessage('Please select a preset to delete.', 'warning');
+                return;
+            }
+
+            if (signaturePresets[name]) {
+                delete signaturePresets[name];
+                savePresetsToStorage();
+                updatePresetDropdown(); 
+                showMessage(`Preset '${name}' deleted.`, 'info');
+            }
+        }
+
+        function calculateShelfLife() {
+            const mfg = toDate(mfgDateInput.value);
+            const exp = toDate(expDateInput.value);
+            const rec = toDate(recDateInput.value);
+
+            if (!mfgDateInput.value || !expDateInput.value || !recDateInput.value) {
+                return false; 
+            }
+
+            if (exp.getTime() <= mfg.getTime()) {
+                showMessage("Error: Expiry Date must be after Manufacturing Date.", 'error');
+                return false;
+            }
+            
+            if (rec.getTime() < mfg.getTime()) {
+                showMessage("Error: Receiving Date cannot be before Manufacturing Date.", 'error');
+                return false;
+            }
+
+            const MS_PER_DAY = 1000 * 60 * 60 * 24;
+            const totalDays = Math.ceil((exp.getTime() - mfg.getTime()) / MS_PER_DAY);
+            let consumedDays = Math.ceil((rec.getTime() - mfg.getTime()) / MS_PER_DAY);
+            consumedDays = Math.max(0, consumedDays); 
+
+            let remainingDays = Math.ceil((exp.getTime() - rec.getTime()) / MS_PER_DAY);
+            if (rec.getTime() > exp.getTime()) {
+                remainingDays = 0;
+            }
+            
+            let remainingPercentage = (remainingDays / totalDays) * 100;
+            remainingPercentage = Math.max(0, remainingPercentage); 
+
+            let status = 'Fresh (OK)';
+            let statusClass = 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200';
+
+            if (remainingDays <= 0) {
+                status = 'Expired (STOP)';
+                statusClass = 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
+                remainingPercentage = 0;
+                remainingDays = 0; 
+            } else if (remainingPercentage < 20) {
+                status = 'Expires Soon (<20%)';
+                statusClass = 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200';
+            }
+
+            calculationData = {
+                totalDays: totalDays,
+                consumedDays: consumedDays,
+                remainingDays: remainingDays,
+                remainingPercentage: parseFloat(remainingPercentage.toFixed(2)),
+                status: status,
+                statusClass: statusClass
+            };
+
+            return true;
+        }
+
+        function validateAndCalculate() {
+            exportButton.disabled = true;
+            resultsSection.classList.add('hidden');
+            
+            const isShelfLifeRequired = checklistType.value === 'Industrial' || checklistType.value === 'LabMaterials';
+            const isValidCalculation = calculateShelfLife();
+            
+            const displayPercentage = isValidCalculation ? calculationData.remainingPercentage.toFixed(2) : 0;
+            
+            if (isValidCalculation) {
+                document.getElementById('totalDays').textContent = calculationData.totalDays;
+                document.getElementById('consumedDays').textContent = calculationData.consumedDays;
+                document.getElementById('remainingDays').textContent = calculationData.remainingDays;
+
+                const progressBar = document.getElementById('progress-bar');
+                progressBar.style.width = calculationData.remainingPercentage + '%';
+                progressBar.className = 'h-7 rounded-full transition-all duration-500';
+
+                const statusBadge = document.getElementById('status-badge');
+                statusBadge.textContent = calculationData.status;
+                statusBadge.className = 'px-4 py-1 text-sm font-semibold rounded-full shadow-md transition-colors duration-300 ' + calculationData.statusClass;
+                
+                progressTextSpan.textContent = `${displayPercentage}%`;
+
+                if (calculationData.remainingPercentage <= 0) {
+                    progressTextSpan.style.left = '5px'; 
+                    progressTextSpan.style.right = 'auto';
+                    progressTextSpan.className = 'absolute top-1/2 transform -translate-y-1/2 font-bold text-sm text-gray-900 dark:text-gray-100';
+                    progressTextSpan.style.textShadow = 'none'; 
+                } else {
+                    progressTextSpan.style.left = 'auto';
+                    progressTextSpan.style.right = '8px'; 
+                    progressTextSpan.className = 'absolute top-1/2 transform -translate-y-1/2 font-bold text-sm text-white';
+                    progressTextSpan.style.textShadow = '0 1px 2px rgba(0, 0, 0, 0.4)';
+                }
+                
+                if (calculationData.remainingPercentage >= 20) {
+                    progressBar.classList.add('bg-emerald-500');
+                } else if (calculationData.remainingPercentage > 0) {
+                    progressBar.classList.add('bg-orange-500');
+                } else { 
+                    progressBar.classList.add('bg-red-500');
+                }
+
+                resultsSection.classList.remove('hidden');
+                resultsSection.classList.add('animate-fade-in'); 
+
+            } else {
+                const progressBar = document.getElementById('progress-bar');
+                progressBar.style.width = '0%';
+                progressBar.className = 'h-7 rounded-full transition-all duration-500 bg-gray-400 dark:bg-gray-600';
+                
+                progressTextSpan.textContent = `0%`;
+                progressTextSpan.style.left = '5px'; 
+                progressTextSpan.style.right = 'auto';
+                progressTextSpan.className = 'absolute top-1/2 transform -translate-y-1/2 font-bold text-sm text-gray-900 dark:text-gray-100';
+                progressTextSpan.style.textShadow = 'none';
+            }
+
+            const coreFieldsValid = poNumberInput.value && materialNameInput.value && supplierIDInput.value && invoiceInput.value && checkerNameInput.value && recDateInput.value;
+
+            if (!checklistType.value) {
+                exportButton.disabled = true;
+                exportButton.classList.add('bg-gray-400', 'dark:bg-gray-600');
+                exportButton.classList.remove('bg-emerald-600', 'dark:bg-emerald-500');
+                if (isValidCalculation || !isShelfLifeRequired) { 
+                    showMessage("Calculation complete. Select a Checklist Type to enable export.", 'warning');
+                }
+            } else if (isShelfLifeRequired && !isValidCalculation) {
+                exportButton.disabled = true;
+                exportButton.classList.add('bg-gray-400', 'dark:bg-gray-600');
+                exportButton.classList.remove('bg-emerald-600', 'dark:bg-emerald-500');
+            } else if (isShelfLifeRequired && !lotNumberInput.value) { 
+                exportButton.disabled = true;
+                exportButton.classList.add('bg-gray-400', 'dark:bg-gray-600');
+                exportButton.classList.remove('bg-emerald-600', 'dark:bg-emerald-500');
+                showMessage("A 'Lot Number' is required for this checklist type.", 'warning');
+            } else if (!coreFieldsValid) {
+                exportButton.disabled = true;
+                exportButton.classList.add('bg-gray-400', 'dark:bg-gray-600');
+                exportButton.classList.remove('bg-emerald-600', 'dark:bg-emerald-500');
+                showMessage("Fill all fields in 'Section 1: Product & Personnel Info' to enable export.", 'warning');
+            } else {
+                exportButton.disabled = false;
+                exportButton.classList.remove('bg-gray-400', 'dark:bg-gray-600');
+                exportButton.classList.add('bg-emerald-600', 'dark:bg-emerald-500');
+            }
+        }
+
+        function handleChecklistChange() {
+            const type = checklistType.value;
+            if (type === 'Industrial' || type === 'LabMaterials') {
+                lotNumberWrapper.classList.remove('hidden');
+            } else {
+                lotNumberWrapper.classList.add('hidden');
+                lotNumberInput.value = ''; 
+            }
+            validateAndCalculate();
+        }
+
+        function drawQMSHeader(doc, sectionTitle) {
+            const START_Y = 10;
+            const BOX_HEIGHT = 45; 
+
+            doc.setDrawColor(0);
+            doc.setLineWidth(0.5);
+            doc.rect(MARGIN_LEFT, START_Y, CONTENT_WIDTH, BOX_HEIGHT);
+
+            doc.line(MARGIN_LEFT, START_Y + 10, PAGE_WIDTH - MARGIN_RIGHT, START_Y + 10);
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.text(QMS_DATA.title, PAGE_WIDTH / 2, START_Y + 6, { align: 'center' });
+
+            doc.line(MARGIN_LEFT, START_Y + 20, PAGE_WIDTH - MARGIN_RIGHT, START_Y + 20);
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.text(`Section: ${sectionTitle}`, MARGIN_LEFT + 2, START_Y + 16);
+
+            const preparedLineX = MARGIN_LEFT + 70;
+            doc.line(preparedLineX, START_Y + 20, preparedLineX, START_Y + 45);
+
+            const docInfoLineX = PAGE_WIDTH - MARGIN_RIGHT - 60;
+            doc.line(docInfoLineX, START_Y + 20, docInfoLineX, START_Y + 45);
+
+            doc.line(MARGIN_LEFT, START_Y + 32.5, docInfoLineX, START_Y + 32.5);
+
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(8);
+            
+            doc.text("Prepared By:", MARGIN_LEFT + 2, START_Y + 24.5);
+            doc.text("Approved By:", MARGIN_LEFT + 2, START_Y + 37);
+
+            doc.setFont('Helvetica', 'normal');
+            doc.text(QMS_DATA.preparedBy, preparedLineX - 2, START_Y + 29.5, { align: 'right' }); 
+            doc.text(QMS_DATA.approvedBy, preparedLineX - 2, START_Y + 42, { align: 'right' });
+
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.text(`Issued Date: ${QMS_DATA.issuedDate}`, docInfoLineX + 2, START_Y + 24.5);
+            doc.text(`Revision No: ${QMS_DATA.revisionNo}`, docInfoLineX + 2, START_Y + 29.5);
+            doc.text(`Revision Date: ${QMS_DATA.revisionDate}`, docInfoLineX + 2, START_Y + 37);
+            doc.text(`Document No.: ${QMS_DATA.docNo}`, docInfoLineX + 2, START_Y + 42);
+
+            return START_Y + BOX_HEIGHT + 5;
+        }
+
+        function addFooter(doc) {
+            const pages = doc.internal.getNumberOfPages();
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const date = new Date().toLocaleString();
+            
+            for (let i = 1; i <= pages; i++) {
+                doc.setPage(i);
+                doc.setFont('Helvetica', 'normal');
+                doc.setFontSize(8);
+                doc.setTextColor(128, 128, 128);
+                doc.text(`Page ${i} of ${pages}`, pageWidth - MARGIN_RIGHT, doc.internal.pageSize.getHeight() - 5, { align: 'right' });
+                doc.text(`Report Generated: ${date}`, MARGIN_LEFT, doc.internal.pageSize.getHeight() - 5);
+            }
+        }
+
+        function generateInfoTable(doc, startY, title, data) {
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.setTextColor(51, 65, 85); 
+            doc.text(title, MARGIN_LEFT, startY);
+
+            doc.autoTable({
+                startY: startY + 2,
+                body: data,
+                theme: 'grid',
+                styles: { fontSize: 9, cellPadding: 2, font: 'Helvetica', textColor: 0 },
+                headStyles: { fillColor: [51, 65, 85], textColor: 255 },
+                columnStyles: {
+                    0: { cellWidth: 70, fontStyle: 'bold', fillColor: [240, 240, 240] }, 
+                    1: { cellWidth: CONTENT_WIDTH - 70 }, 
+                },
+                margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT }
+            });
+
+            return doc.autoTable.previous.finalY;
+        }
+        
+        function generateShelfLifeSummary(doc, startY) {
+            const data = calculationData;
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.setTextColor(5, 150, 105); 
+            doc.text('3. Remaining Shelf Life Summary', MARGIN_LEFT, startY);
+
+            const tableData = [
+                ['Remaining Percentage', `${data.remainingPercentage.toFixed(2)} %`],
+                ['Remaining Days', `${data.remainingDays} days`],
+                ['Status', data.status],
+            ];
+            
+            let statusColor = [5, 150, 105]; 
+            if (data.status.includes('Expired')) statusColor = [220, 50, 50]; 
+            else if (data.status.includes('Expires Soon')) statusColor = [255, 165, 0]; 
+
+            doc.autoTable({
+                startY: startY + 2,
+                body: tableData,
+                theme: 'grid',
+                styles: { fontSize: 9, cellPadding: 2, font: 'Helvetica' },
+                columnStyles: {
+                    0: { cellWidth: 70, fontStyle: 'bold', fillColor: [240, 240, 240] }, 
+                    1: { cellWidth: CONTENT_WIDTH - 70, fontStyle: 'bold' }, 
+                },
+                didParseCell: (hookData) => {
+                    if (hookData.row.index === 2 && hookData.column.index === 1) {
+                        hookData.cell.styles.fillColor = statusColor;
+                        hookData.cell.styles.textColor = 255;
+                    }
+                },
+                margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT }
+            });
+            
+            return doc.autoTable.previous.finalY;
+        }
+
+        function addVerificationSection(doc, startY) {
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.setTextColor(51, 65, 85);
+            doc.text('4. Verification and Sign-off', MARGIN_LEFT, startY);
+            
+            const sigBaseY = startY + 5;
+            
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(9);
+
+            const NAME_BOX_Y = sigBaseY + 38;
+            
+            // --- FIXED: Dynamically detect format to prevent broken JPEGs ---
+            let sigDataToUse = getStandardizedSignatureData();
+            
+            if (sigDataToUse) {
+                const xOffset = parseInt(sigPosXInput.value) || 0;
+                const yOffset = parseInt(sigPosYInput.value) || 0;
+                const sigWidth = parseInt(sigWidthInput.value) || 60;
+                const sigHeight = parseInt(sigHeightInput.value) || 22.5;
+                const sigX = MARGIN_LEFT + 2 + xOffset;
+                const sigY = sigBaseY + 5 + yOffset;
+                
+                // Detect format
+                let format = 'PNG';
+                if (sigDataToUse.startsWith('data:image/jpeg') || sigDataToUse.startsWith('data:image/jpg')) {
+                    format = 'JPEG';
+                }
+
+                try {
+                    doc.addImage(sigDataToUse, format, sigX, sigY, sigWidth, sigHeight);
+                } catch (e) {
+                    console.error("Error adding image to PDF:", e);
+                    showMessage('Error adding signature image. Try a different file.', 'error');
+                    doc.rect(sigX, sigY, sigWidth, sigHeight, 'S');
+                    doc.text('Image Error', sigX + 5, sigY + 10);
+                }
+                doc.text('Signature of Receiver/Checker', MARGIN_LEFT + 2, sigBaseY + 32);
+
+            } else {
+                doc.line(MARGIN_LEFT + 2, sigBaseY + 20, MARGIN_LEFT + 70, sigBaseY + 20); 
+                doc.text('Signature of Receiver/Checker', MARGIN_LEFT + 2, sigBaseY + 25);
+            }
+            
+            const checkerName = checkerNameInput.value || 'N/A';
+            doc.text(`Name: ${checkerName}`, MARGIN_LEFT + 2, NAME_BOX_Y);
+            
+            return NAME_BOX_Y + 5;
+        }
+
+        function generateLabConsumablesPDF() {
+            const doc = new window.jspdf.jsPDF();
+            doc.setFont('Helvetica', 'normal');
+            doc.setTextColor(0, 0, 0);
+            
+            let y = drawQMSHeader(doc, "Warehouse – For Lab consumables / glassware and others");
+
+            const coreData = [
+                ['Date', recDateInput.value],
+                ['PO Number', poNumberInput.value], 
+                ['Supplier ID', supplierIDInput.value],
+                ['Invoice', invoiceInput.value], 
+                ['Material Name / Description', materialNameInput.value],
+            ];
+            y = generateInfoTable(doc, y + 5, '1. Material Receiving Core Information', coreData);
+            
+            const checklistData = [
+                ['Packing List', certs.packingList.checked ? '✓ Attached' : ''],
+                ['Physical Conditions', physicalConditionsInput.value], 
+                ['Calibration Reports (if necessary)', certs.calibration.checked ? '✓ Available' : ''],
+                ['Remarks', remarksInput.value || 'N/A'], 
+                ['Checked By (Name)', checkerNameInput.value] 
+            ];
+            y = generateInfoTable(doc, y + 10, '2. Documentation & Conditions', checklistData);
+
+            y = addVerificationSection(doc, y + 15);
+
+            addFooter(doc);
+            return doc; 
+        }
+
+        function generateLabMaterialsPDF() {
+            const doc = new window.jspdf.jsPDF();
+            doc.setFont('Helvetica', 'normal');
+            doc.setTextColor(0, 0, 0);
+            
+            let y = drawQMSHeader(doc, "Warehouse – Lab chemicals / cultures");
+
+            const coreData = [
+                ['Date', recDateInput.value],
+                ['PO Number', poNumberInput.value], 
+                ['Lot No.', lotNumberInput.value], 
+                ['Supplier ID', supplierIDInput.value],
+                ['Invoice', invoiceInput.value], 
+                ['Material Name / Description', materialNameInput.value],
+                ['Manufacturing Date', mfgDateInput.value],
+                ['Expiry Date', expDateInput.value]
+            ];
+            y = generateInfoTable(doc, y + 5, '1. Core Information & Shelf Life Dates', coreData);
+            
+            const docData = [
+                ['COA', certs.coa.checked ? '✓ Available' : ''],
+                ['MSDS', certs.msds.checked ? '✓ Available' : ''],
+                ['Physical Conditions of Packing Materials', physicalConditionsInput.value], 
+                ['Remarks', remarksInput.value || 'N/A'] 
+            ];
+            y = generateInfoTable(doc, y + 10, '2. Documentation & Material Condition', docData);
+            
+            y = generateShelfLifeSummary(doc, y + 10);
+            
+            y = addVerificationSection(doc, y + 10);
+
+            addFooter(doc);
+            return doc; 
+        }
+
+        function generateIndustrialPDF() {
+            const doc = new window.jspdf.jsPDF();
+            doc.setFont('Helvetica', 'normal');
+            doc.setTextColor(0, 0, 0);
+
+            let y = drawQMSHeader(doc, "Warehouse – For Industrial Raw materials");
+
+            const coreData = [
+                ['Date', recDateInput.value],
+                ['PO Number', poNumberInput.value], 
+                ['Lot No.', lotNumberInput.value], 
+                ['Supplier ID', supplierIDInput.value],
+                ['Invoice', invoiceInput.value], 
+                ['Material Name / Description', materialNameInput.value],
+                ['Manufacturing Date', mfgDateInput.value],
+                ['Expiry Date', expDateInput.value]
+            ];
+            y = generateInfoTable(doc, y + 5, '1. Core Information & Shelf Life Dates', coreData);
+
+            const docData = [
+                ['COA', certs.coa.checked ? '✓ Available' : ''],
+                ['MSDS', certs.msds.checked ? '✓ Available' : ''],
+                ['HALAL', certs.halal.checked ? '✓ Available' : ''],
+                ['Other Certificates', certs.other.checked ? '✓ Available' : ''],
+                ['If Organic – TC', certs.organicTc.checked ? '✓ Available' : ''],
+                ['Physical Conditions of Packing Materials', physicalConditionsInput.value], 
+                ['Remarks', remarksInput.value || 'N/A'] 
+            ];
+            y = generateInfoTable(doc, y + 10, '2. Documentation & Material Condition', docData);
+
+            y = generateShelfLifeSummary(doc, y + 10);
+
+            y = addVerificationSection(doc, y + 10);
+
+            addFooter(doc);
+            return doc; 
+        }
+
+        function exportPDF() {
+            if (typeof window.jspdf === 'undefined' || typeof window.jspdf.jsPDF === 'undefined') {
+                 showMessage('Error: PDF library (jsPDF) is not loaded correctly.', 'error');
+                 return;
+            }
+            
+            validateAndCalculate(); 
+            
+            if (!validateAllFields()) return;
+
+            const type = checklistType.value;
+            const saveLocation = document.getElementById('save-location').value; 
+
+            exportButton.disabled = true;
+            exportButton.textContent = 'Generating... Please wait';
+
+            try {
+                let docInstance = null; 
+                let success = false; 
+
+                switch (type) {
+                    case 'Industrial':
+                        docInstance = generateIndustrialPDF();
+                        break;
+                    case 'LabMaterials':
+                        docInstance = generateLabMaterialsPDF();
+                        break;
+                    case 'LabConsumables':
+                        docInstance = generateLabConsumablesPDF();
+                        break;
+                    default:
+                        showMessage('Please select a valid Checklist Type.', 'error');
+                }
+                
+                if (docInstance) {
+                    success = true; 
+                } else if (type) {
+                    showMessage('PDF generation failed internally. Doc was null.', 'error');
+                }
+
+
+                if (docInstance) {
+                    if (saveLocation === 'device') {
+                        downloadPDF(docInstance, type); 
+                        showMessage('PDF successfully generated and downloaded!', 'success');
+                        exportButton.disabled = false;
+                        exportButton.textContent = 'Generate & Export PDF Report';
+                    } else if (saveLocation === 'drive') {
+                        saveToGoogleDrive(docInstance, type); 
+                    }
+                } else {
+                     showMessage('PDF generation failed. Could not create document.', 'error');
+                     exportButton.disabled = false;
+                     exportButton.textContent = 'Generate & Export PDF Report';
+                }
+
+            } catch (error) {
+                console.error("PDF Generation Runtime Error:", error);
+                showMessage(`PDF Generation Failed: ${error.message}. Check console for details.`, 'error');
+            } finally {
+                if (document.getElementById('save-location').value === 'device') {
+                    exportButton.disabled = false;
+                    exportButton.textContent = 'Generate & Export PDF Report';
+                }
+            }
+        }
+
+        function validateAllFields() {
+            const isShelfLifeRequired = checklistType.value === 'Industrial' || checklistType.value === 'LabMaterials';
+            
+            if (isShelfLifeRequired && (!calculationData.totalDays || !lotNumberInput.value)) {
+                showMessage("Shelf life calculation and Lot Number are required. Please check Sections 1 & 2.", 'error');
+                return false;
+            }
+
+            if (!poNumberInput.value || !materialNameInput.value || !supplierIDInput.value || !invoiceInput.value || !checkerNameInput.value || !recDateInput.value) { 
+                showMessage("All fields in Section 1 (Product & Personnel Info) must be filled.", 'error');
+                return false;
+            }
+            if (!checklistType.value) {
+                showMessage("Please select a Checklist Type.", 'error');
+                return false;
+            }
+            return true;
+        }
+
+        function downloadPDF(doc, type) { 
+            const po = poNumberInput.value.replace(/[^a-zA-Z0-9]/g, '_'); 
+            const date = new Date(recDateInput.value).toISOString().slice(0, 10); 
+            
+            let prefix = "MRC";
+            if (type === "LabMaterials") prefix = "MRC LCM";
+            else if (type === "LabConsumables") prefix = "MRC CON";
+            else if (type === "Industrial") prefix = "MRC INC";
+
+            const fileName = `${prefix} ${po} ${date}.pdf`; 
+            doc.save(fileName);
+        }
+
+        function saveToGoogleDrive(doc, type) {
+            if (typeof google === 'undefined' || typeof google.script === 'undefined' || typeof google.script.run === 'undefined') {
+                showMessage('Error: Google Drive saving only works when this app is run as a Google Apps Script.', 'error');
+                exportButton.disabled = false;
+                exportButton.textContent = 'Generate & Export PDF Report';
+                return;
+            }
+
+            exportButton.textContent = 'Saving to Drive...'; 
+            
+            const po = poNumberInput.value.replace(/[^a-zA-Z0-9]/g, '_'); 
+            const date = new Date(recDateInput.value).toISOString().slice(0, 10);
+            
+            let prefix = "MRC";
+            if (type === "LabMaterials") prefix = "MRC LCM";
+            else if (type === "LabConsumables") prefix = "MRC CON";
+            else if (type === "Industrial") prefix = "MRC INC";
+            
+            const fileName = `${prefix} ${po} ${date}.pdf`;
+            
+            const pdfData = doc.output('datauristring').split(',')[1];
+
+            google.script.run
+                .withSuccessHandler((fileUrl) => {
+                    showMessage(`Success! File saved to Google Drive. URL: ${fileUrl}`, 'success');
+                    exportButton.disabled = false;
+                    exportButton.textContent = 'Generate & Export PDF Report';
+                })
+                .withFailureHandler((error) => {
+                    showMessage(`Google Drive Save Failed: ${error.message}`, 'error');
+                    exportButton.disabled = false;
+                    exportButton.textContent = 'Generate & Export PDF Report';
+                })
+                .savePDFToGoogleDrive(pdfData, fileName); 
+        }
+    </script>
+</body>
+</html>
